@@ -14,13 +14,13 @@ was.
 
 ```mermaid
 flowchart LR
-  A[dev mode + sdb foothold<br/>SVE-2025-50109] --> B[uid 0 agent<br/>upstream archive-root]
-  B --> C[exec wall observed<br/>fresh binaries EPERM]
-  C --> D[signed dotnet loads<br/>managed assembly<br/>no execve crossed]
-  D --> E[/dev/sdp_pqe_fdet mmap<br/>unvalidated pfn = phys R/W]
-  E --> F[self-anchor on UEP<br/>config neighborhood]
-  F --> G[compare-before-write<br/>state word 1 to 0]
-  G --> H[verified: read-back,<br/>exec wall lifted, health]
+  A["dev mode + sdb foothold<br/>SVE-2025-50109"] --> B["uid 0 agent<br/>upstream archive-root"]
+  B --> C["exec wall observed<br/>fresh binaries EPERM"]
+  C --> D["signed dotnet loads<br/>managed assembly<br/>no execve crossed"]
+  D --> E["/dev/sdp_pqe_fdet mmap<br/>unvalidated pfn = phys R/W"]
+  E --> F["self-anchor on UEP<br/>config neighborhood"]
+  F --> G["compare-before-write<br/>state word 1 to 0"]
+  G --> H["verified: read-back,<br/>exec wall lifted, health"]
 ```
 
 Full write-ups:
@@ -84,3 +84,27 @@ Raw evidence from the tested run lives in
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Credits and prior work
+
+- [lvndry/tizen-tap](https://github.com/lvndry/tizen-tap) — the command
+  channel (PIN-gated root exec and status endpoint) that carried every test
+  command behind this repo; the TAP service's `uepflip` and `ota-block`
+  modules supplied the persistence pattern documented in
+  [docs/REPRO.md](docs/REPRO.md).
+- [chris-ritsen/samsung-tv-root](https://github.com/chris-ritsen/samsung-tv-root)
+  — the preceding work the steps were derived from: the SVE-2025-50109
+  foothold, the archive-root route, the signed-dotnet payload pattern, the
+  QN90B/QN90F reproduction notes, and the compatibility matrix that
+  [docs/MODELS.md](docs/MODELS.md) extends.
+- Community reports and research cited in
+  [docs/MODELS.md](docs/MODELS.md) (Bishop Fox, geckods, Vetro, MDPI, SamyGO).
+
+## Disclaimer
+
+Research and educational material, provided as-is. Everything documented here
+touches hardware you own: physical-memory edits, root injection and
+update-blocking can leave a TV unbootable or unusable. **You are responsible
+for anything you choose to do with your own hardware** — the authors and
+contributors accept no responsibility for damage, bricking, warranty loss or
+data loss.
