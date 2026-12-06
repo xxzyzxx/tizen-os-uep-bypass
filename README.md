@@ -1,4 +1,4 @@
-# samsung-tv-uep-bypass
+# tizen-os-uep-bypass
 
 Findings and a working proof of concept for disabling **UEP (Unauthorized
 Execution Prevention)** on Samsung Tizen TVs — the kernel feature that refuses
