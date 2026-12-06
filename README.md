@@ -33,6 +33,7 @@ Full write-ups:
 | [docs/EXEC-WALL.md](docs/EXEC-WALL.md) | the EPERM wall: observations and what lifted it |
 | [docs/REPRO.md](docs/REPRO.md) | step-by-step reproduction on a live TV |
 | [docs/MODELS.md](docs/MODELS.md) | model coverage matrix with tested/reported/likely labels |
+| [docs/OTA-DNS-BLOCKLIST.md](docs/OTA-DNS-BLOCKLIST.md) | keeping a rooted TV from updating: deny/keep DNS lists + the TV-side bypass-kill |
 
 ## PoC
 
