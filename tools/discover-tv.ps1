@@ -15,9 +15,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$adapter = Get-NetAdapter -Name $Adapter -ErrorAction Stop
-if ($adapter.Status -ne "Up") {
-    Write-Warning "adapter $Adapter is $($adapter.Status); link a powered-on TV first"
+$ad = Get-NetAdapter -Name $Adapter -ErrorAction Stop
+if ($ad.Status -ne "Up") {
+    Write-Warning "adapter $Adapter is $($ad.Status); link a powered-on TV first"
 }
 
 $existing = Get-NetIPAddress -InterfaceAlias $Adapter -AddressFamily IPv4 -ErrorAction SilentlyContinue
