@@ -212,8 +212,15 @@ this firmware: `rone-tv-*`/`rone-*.lge.com`, bare IPs `165.244.62.249`,
 4. **Boot persistence:** the re-apply script lives in the writable developer
    partition (`/media/developer/apps/usr/palm/services/com.local.otablock/`)
    and is hooked from the Homebrew Channel service `startup.sh` — the same
-   boot mechanism that persists the root shell. One-shot at boot, not a
-   re-assert loop; a lost hook would not self-heal until the next manual run.
+   boot mechanism that persists the root shell. One-shot at boot; a staged
+   60 s re-assert loop (same pattern as the Samsung `tv-ota-block` unit)
+   covers runtime wipes, because a network event can recreate the tmpfs
+   `/etc/hosts` and flush the routing table without a reboot. On the tested
+   unit the hook's boot-time firing is UNVERIFIED: after a cold boot the
+   webOS NIC stays napped until an app wakes it, which blocked the
+   verification line; the unit in question never reaches the internet, so
+   the unverified state is acceptable there but should be re-proven on any
+   unit that can.
 
 ### Caveats
 
