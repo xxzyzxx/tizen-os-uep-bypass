@@ -78,6 +78,12 @@ ever breaks: allow it explicitly then. Two rules of thumb:
 - **Swapping or refreshing adlists can flip `lcprd1` between blocked and
   allowed** without any change to your own regex rows. When app-store symptoms
   appear, check the adlist contents, not only your deny list.
+- **Pi-hole exact entries do not cascade to subdomains.** The wassname gist
+  also exact-lists `lcprd2.samsungcloudsolution.net` and the apex zones
+  `samsungcloudsolution.com` / `.net`; an apex entry does not block
+  `cdn.samsungcloudsolution.com`. Zone-level coverage is therefore only
+  available from regex rows — the per-host regex above is the mechanism that
+  actually covers the whole `otnprd*` family.
 
 ## Observed but deliberately unblocked
 
@@ -124,6 +130,10 @@ pattern and its honest boundaries.
   `sqlite3 /etc/pihole/gravity.db "select id, domain, type, enabled from domainlist"`.
 - Block-source attribution: live resolve + adlist-cache grep, not
   `query_storage.status` (see Mining method).
+- Regex rows verified independently of any adlist: probe hostnames present in
+  no list (e.g. `otnprd99.…`, `otnfoo.…`) return NXDOMAIN through the
+  resolver while an unrelated domain (e.g. wikipedia) still resolves — the
+  regex row does the blocking, not the community list.
 
 ## Provenance
 
