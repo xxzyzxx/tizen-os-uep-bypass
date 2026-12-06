@@ -175,6 +175,44 @@ compatibility rule: record the exact model, firmware/build, route, release or
 local changes, and an authenticated UID-0 readback - and treat root acquisition
 as a separate result from UEP bypass.
 
+## Alternative chains observed in the wild
+
+- [commit-regrets/samsung_tizen_tv_root](https://github.com/commit-regrets/samsung_tizen_tv_root)
+  (2024 Neo QLED, Tizen 9, `T-PTMxxxx` 01400): browser RCE (CVE-2024-2887,
+  Chromium 120 WasmGC) + V4L2 `/dev/video*` unvalidated-pfn physmap + kernel
+  credential zeroing via an `init_task` walk + stock on-boot-app IL
+  replacement with a per-boot payload and an unauthenticated TCP 31337 root
+  channel. The V4L2 physmap is the same bug family as this repo's FDET
+  primitive (and the older `/dev/ntksys` technique); their kernel facts
+  (PHYS_OFFSET `0x20000000`, PAGE_OFFSET `0xC0000000`, 5.4.249 ARM32)
+  independently cross-validate the `0xa0000000` displacement adjudication in
+  [STATE-WORD.md](STATE-WORD.md). Two useful negatives for this matrix: on
+  that build the SVE-2025-50109 package-name foothold never executes
+  (whitelist-only shell), and a GPL-source `s_uepStatus` kill switch cleared
+  in RAM (physical `0x20971954`, 1→0, readback 0) did **not** lift the exec
+  wall — the shipped kernel differs from the released source. They never
+  flipped the state word: unsigned exec stayed blocked even as root; their
+  escape hatches are managed IL (invisible to UEP) and `cat <script> | sh`.
+  Candidate foothold for the Tizen-10 rows above only subject to their
+  browser gate (Chromium ~120 + WasmGC); not demonstrated on any Tizen-10 set.
+- [levkropp/samsung-tv-root-untethered](https://github.com/levkropp/samsung-tv-root-untethered)
+  — a fork of chris-ritsen/samsung-tv-root (it embeds that README and the
+  same research notes) adding **untethered boot-root**: the stock vendor unit
+  `AT-HUB.service` (`starter.target.wants`, no `User=` → uid 0) has its
+  ExecStart script `/opt/etc/parseinfo.sh` replaced with a `#!/usr/bin/gawk -f`
+  hook, because kernel UEP excludes `#!` scripts from its target types and the
+  signed gawk is not linked against `libkUEPUser.so`; a `cat|bash` stdin runner
+  follows, plus a token-gated sdb bridge that keeps the Developer Mode Host IP
+  at 127.0.0.1 and a module system for debloat/telemetry kills. Proven across
+  cold boots on QN55Q60BAFXZC / T-NKLBAKUC-1720.7 (Tizen 6.5.0 armv7l), root at
+  ~10 s uptime, SMACK `System::Privileged`. **UEP stays armed**: the hook
+  sidesteps the exec wall rather than lifting it (no state-word work) —
+  contrast commit-regrets' failed bash-form `parseinfo.sh` replacement on
+  Tizen 9, i.e. the script-form check is build- and form-dependent. Relevant
+  as a persistence-carrier alternative to a per-arm service (no arm budget, no
+  dev-mode dependency) and as a second UEP-armed execution route; not proven on
+  Tizen-10 sets.
+
 ## References
 
 - Upstream compatibility matrix and reproduction notes:

@@ -106,6 +106,13 @@ adjudication) before any write.
 - Superseded candidates on this image, neither of which is the disable
   transition word: `0xC08264E8` (read only inside the armed path, at
   `0xC02A6900`) and the `0x6B6B6B00`-magic context field read by `0xC01ABB0C`.
+- **A GPL-source-named kill switch is not a reliable locator.** On a Tizen 9
+  QNX1D build (`T-PTMxxxx` 01400; commit-regrets/samsung_tizen_tv_root,
+  `docs/FAILED.md`) a word named `s_uepStatus` in the released GPL source was
+  found and cleared in RAM (physical `0x20971954`, 1→0, readback 0) and the
+  exec wall did **not** lift: the shipped kernel's UEP data layout differs
+  from the released source. Trust only the shipped image's own xref scan and
+  the live anchor match.
 
 ## Live confirmation
 
