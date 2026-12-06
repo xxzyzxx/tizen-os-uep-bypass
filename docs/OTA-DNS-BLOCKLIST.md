@@ -13,7 +13,10 @@ below transfers to any DNS-filtering setup.
 
 1. **Resolver query log.** Pi-hole FTL v6 stores clients and domains as
    integer ids: join `query_storage` through `network_addresses` (client ip →
-   id) and `domain_by_id` (domain id → name). Window used: ~7 weeks.
+   id) and `domain_by_id` (domain id → name). Window used: ~7 weeks. Do not
+   trust `query_storage.status` integers as a block-source signal; attribute
+   blocks with live resolve tests plus a grep of the resolver's adlist cache
+   (`/etc/pihole/listsCache`).
 2. **On-device firmware grep.** Root exec over the TAP channel; `grep -ao`
    hostnames over `/usr/bin` and `/usr/sbin`. The update-client binaries
    (`fw-update-service`, `fw-update-init-download`, `vdsystem-update-manager`,
@@ -21,7 +24,13 @@ below transfers to any DNS-filtering setup.
    reference an off-list file that is not on the mounted rootfs — so log and
    community evidence carry the list.
 3. **Community cross-check** (AVSForum S95B OTN thread, CleanYourTV, wassname
-   gist) to catch OTA endpoints that never appear inside your log window.
+   gist, Perflyst SmartTV.txt) to catch OTA endpoints that never appear inside
+   your log window, and to attribute which list blocks what.
+4. **Live resolve tests** against a public resolver for upstream IPs.
+
+Operational note from the tested box: the `pihole` CLI and `gravity.db`
+require root there (cli_pw is `pihole:pihole` mode 640); run as non-root the
+CLI spins an empty-password auth retry loop instead of answering.
 
 ### Key mining finding
 
@@ -35,59 +44,68 @@ going forward; re-mine after any OTA-check window or firmware bump.
 ## Deny list (regex)
 
 Added as first-class regex deny entries (Pi-hole v6: `pihole --regex`, stored
-in `gravity.db` `domainlist` `type=3`):
+in `gravity.db` `domainlist` `type=3`). Upstream IPs resolved 2026-12-06
+through a public resolver for reference only — the endpoints move; block the
+pattern, not the IP.
 
-| Pattern | Role / evidence |
-| --- | --- |
-| `otn.*\.samsungcloudcdn\.com$` | OTN CDN mirrors under cloudcdn.com |
-| `.*samsungotn\.net$` | Samsung OTN update endpoint (community: "samsung fw update server") |
-| `qoe\.samsungcloud\.tv$` | QoE telemetry channel (7,130 queries in the window) |
-| `otn-prd-proxy\.cloudapp\.net$` | OTN production proxy (Azure) |
-| `az[0-9]+\.vo\.msecnd\.net$` | Azure CDN used for firmware updates (community cross-check) |
-| `otn[a-z0-9-]*\.samsungcloudsolution\.net$` | `otnprd8-11.samsungcloudsolution.net` carries firmware **and security** updates (CleanYourTV, AVSForum). Per-host cut, not a zone-kill — see keep list. |
+| Pattern | Upstream IP (2026-12-06) | Status | Role / evidence |
+| --- | --- | --- | --- |
+| `otn.*\.samsungcloudcdn\.com$` | NXDOMAIN | suspected (pattern) | OTN CDN mirrors under cloudcdn.com |
+| `.*samsungotn\.net$` | 210.118.88.205 | confirmed-observed (community) | OTN update check; "samsung fw update server" |
+| `qoe\.samsungcloud\.tv$` | 54.77.184.27 (+7 more) | confirmed-observed, 7,130 queries in window | QoE telemetry channel |
+| `otn-prd-proxy\.cloudapp\.net$` | ENOTFOUND | suspected / legacy | OTN production proxy, legacy Azure |
+| `az[0-9]+\.vo\.msecnd\.net$` | `az1` ENOTFOUND | suspected / legacy | Azure CDN used for firmware updates, legacy |
+| `otn[a-z0-9-]*\.samsungcloudsolution\.net$` | 52.171.195.236 (Azure) | confirmed-observed via community lists | `otnprd8-11.samsungcloudsolution.net` carries firmware **and security** updates (CleanYourTV, AVSForum). Per-host cut, not a zone-kill — see next section. |
 
-## Keep list — do NOT block
+## The `lcprd1` / list-swap situation
 
-- `lcprd1.samsungcloudsolution.net` — Smart Hub app/content CDN; 57,328
-  queries in the window (top Samsung domain). Blocking it breaks app
-  download/install and the Smart Hub connectivity test. **Same zone as the
-  `otnprd*` regex above** — hence per-host patterns, never
-  `.*samsungcloudsolution\.net$`.
-  Caution learned the hard way: two popular community Samsung adlists began
-  matching this host, which started returning NXDOMAIN for Smart Hub; the fix
-  was an explicit allow exception, not a narrower deny. Check your adlists'
-  keep behaviour before shipping a deny list to others.
-- `scs.samsungqbe.com` — keep (retry-storm evidence from an earlier episode).
-- `cdn.samsungcloudsolution.com`, `time.samsungcloudsolution.com`,
-  `time.samsungcloudsolution.net` — app CDN + time sync (referenced on-device
-  by `vd-net-config` / `network-status`).
-- Push/auth hosts: `gld.push.samsungosp.com`, `us-auth2.samsungosp.com` — app
-  functionality.
+`lcprd1.samsungcloudsolution.net` (34.160.212.185) is the Smart Hub
+app/content CDN — 57,328 queries in the window, the top Samsung domain for the
+TV. Community lists disagree about it:
+
+- **Perflyst SmartTV.txt** deliberately comments out `lcprd1` *and* the
+  `otnprd*` firmware hosts.
+- **The wassname gist** blocks them.
+
+On the tested box `lcprd1` has therefore been blocked by the wassname adlist
+since ~Oct 2026 — pre-existing, with no observed breakage — and remains a
+keep-list candidate if app download/install or the Smart Hub connectivity test
+ever breaks: allow it explicitly then. Two rules of thumb:
+
+- **Never zone-allow `samsungcloudsolution.net`.** The `otnprd*` firmware and
+  security-update hosts live in the same zone; the cut must stay per-host
+  (`otn[a-z0-9-]*`), which is why the regex deny row above is shaped that way.
+- **Swapping or refreshing adlists can flip `lcprd1` between blocked and
+  allowed** without any change to your own regex rows. When app-store symptoms
+  appear, check the adlist contents, not only your deny list.
 
 ## Observed but deliberately unblocked
 
 Role not confirmed as firmware OTA, so left alone pending evidence:
 
-| Host | Queries | Note |
-| --- | --- | --- |
-| `empdownprd.samsungcloudsolution.com` | 200 | CloudFront; name suggests downloads, no firmware evidence |
-| `api.sesupdate.com`, `gpms.sesupdate.com`, `cdn-api.sesupdate.com` | 86 combined | "SES update"; role unconfirmed |
-| `oempprd.samsungcloudsolution.com` | 406 | OEM provisioning |
-| `kms.sec.samsung.net` | on-device refs | signing/DRM KMS (`glibc_post_upgrade`, `ldconfig`); blocking risks playback |
+| Host | Upstream IP (2026-12-06) | Queries | Note |
+| --- | --- | --- | --- |
+| `empdownprd.samsungcloudsolution.com` | 18.160.67.52 | 200 | CloudFront; name suggests downloads, no firmware evidence |
+| `api.sesupdate.com`, `gpms.sesupdate.com`, `cdn-api.sesupdate.com` | 3.170.73.73 | 86 combined | "SES update"; role unconfirmed |
+| `oempprd.samsungcloudsolution.com` | — | 406 | OEM provisioning |
+| `kms.sec.samsung.net` | — | on-device refs | signing/DRM KMS (`glibc_post_upgrade`, `ldconfig`); blocking risks playback |
 
 ## TV-side counterpart
 
 The DNS layer only sees traffic the TV sends to the resolver. On the tested
-TV, `tv-ota-block.service` re-asserts every 60 s (idempotent `iptables -C`):
+TV, `tv-ota-block.service` re-asserts every 60 s (idempotent `iptables -C`;
+10 rules verified active, RAM-only, rewritten per root arm):
 
-- DROP udp/tcp `:53` outside the LAN subnet
-- DROP `:853`
-- DROP tcp/udp `:443` to public DoH/DoT resolvers
-  (`8.8.8.8`, `8.8.4.4`, `1.1.1.1`, `1.0.0.1`, `9.9.9.9`)
+```text
+OUTPUT ! -d <LAN_SUBNET> -p udp --dport 53 -j DROP
+OUTPUT ! -d <LAN_SUBNET> -p tcp --dport 53 -j DROP
+OUTPUT -p tcp --dport 853 -j DROP
+OUTPUT -p tcp --dport 443 -d 8.8.8.8    -j DROP   (and tcp/udp to 8.8.4.4,
+OUTPUT -p udp --dport 443 -d <same set> -j DROP    1.1.1.1, 1.0.0.1, 9.9.9.9)
+```
 
-That kills the observed `8.8.8.8:53` bypass. The unit is RAM-only and
-rewritten per root arm; see [REPRO.md](REPRO.md) for the pattern and its
-honest boundaries.
+That kills the observed `8.8.8.8:53` bypass. See [REPRO.md](REPRO.md) for the
+pattern and its honest boundaries.
 
 ## Layering summary
 
@@ -104,10 +122,14 @@ honest boundaries.
   normally (check from the PC with the resolver as the only nameserver).
 - Gravity state query (Pi-hole v6):
   `sqlite3 /etc/pihole/gravity.db "select id, domain, type, enabled from domainlist"`.
+- Block-source attribution: live resolve + adlist-cache grep, not
+  `query_storage.status` (see Mining method).
 
 ## Provenance
 
 Mined by the companion session of this project on 2026-12-06 from the live
-Pi-hole query log, an on-device firmware grep, and community cross-checks;
-canonical working copy kept beside the device-analysis notes. Query counts
-quoted above are from the 2026-10-15 → 2026-12-06 window on the tested TV.
+Pi-hole query log, an on-device firmware grep, community cross-checks, adlist
+cache greps and live resolve tests; canonical working copy kept beside the
+device-analysis notes (`samsung-tv-root-elevation/pihole-ota-dns.md`, local,
+not shipped here). Query counts quoted above are from the 2026-10-15 →
+2026-12-06 window on the tested TV.
