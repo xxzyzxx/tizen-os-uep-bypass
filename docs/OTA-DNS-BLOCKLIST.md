@@ -13,8 +13,10 @@ below transfers to any DNS-filtering setup.
 
 1. **Resolver query log.** Pi-hole FTL v6 stores clients and domains as
    integer ids: join `query_storage` through `network_addresses` (client ip →
-   id) and `domain_by_id` (domain id → name). Window used: ~7 weeks. Do not
-   trust `query_storage.status` integers as a block-source signal; attribute
+   id) and `domain_by_id` (domain id → name). Window used: ~7 weeks. The
+   `query_storage.status` integers decode empirically as 1 = GRAVITY/adlist
+   block, 2 = FORWARDED, 3 = CACHE, 4 = REGEX block (17 seen, unidentified);
+   they say a block happened but not which list caused it, so attribute
    blocks with live resolve tests plus a grep of the resolver's adlist cache
    (`/etc/pihole/listsCache`).
 2. **On-device firmware grep.** Root exec over the TAP channel; `grep -ao`
@@ -34,12 +36,16 @@ CLI spins an empty-password auth retry loop instead of answering.
 
 ### Key mining finding
 
-A plain query-log mine **under-counts** OTA endpoints: before the iptables
-bypass-kill was installed, the TV's OTA DNS went straight to `8.8.8.8:53` and
-never reached the resolver at all (zero `samsungotn` / `otn*` queries in a
-seven-week window). Firmware grep and community cross-checks close that gap.
-After the bypass-kill, sparse weekly/monthly OTA checks surface in the log
-going forward; re-mine after any OTA-check window or firmware bump.
+A plain query-log mine **under-counts** OTA endpoints. Two non-exclusive
+explanations for the zero `samsungotn` / `otn*` rows in the seven-week
+window, neither proven: (a) before the iptables bypass-kill was installed the
+TV's OTA DNS went straight to `8.8.8.8:53` and never reached the resolver
+(the bypass is observed live in `ota-block.sh`); (b) the window is simply too
+short for sparse weekly/monthly OTA checks — the only recent `samsungotn` /
+`otnprd` log rows are the miner's own test queries. Firmware grep and
+community cross-checks close the gap either way. After the bypass-kill,
+sparse OTA checks surface in the log going forward; re-mine after any
+OTA-check window or firmware bump.
 
 ## Deny list (regex)
 
@@ -50,12 +56,16 @@ pattern, not the IP.
 
 | Pattern | Upstream IP (2026-12-06) | Status | Role / evidence |
 | --- | --- | --- | --- |
-| `otn.*\.samsungcloudcdn\.com$` | NXDOMAIN | suspected (pattern) | OTN CDN mirrors under cloudcdn.com |
+| `otn.*\.samsungcloudcdn\.com$` | NXDOMAIN | precautionary — retired/rotated | OTN CDN mirrors; `otn-prd.samsungcloudcdn.com` NX at 1.1.1.1 (2026-12-06); pattern kept against rotation |
 | `.*samsungotn\.net$` | 210.118.88.205 | confirmed-observed (community) | OTN update check; "samsung fw update server" |
 | `qoe\.samsungcloud\.tv$` | 54.77.184.27 (+7 more) | confirmed-observed, 7,130 queries in window | QoE telemetry channel |
-| `otn-prd-proxy\.cloudapp\.net$` | ENOTFOUND | suspected / legacy | OTN production proxy, legacy Azure |
-| `az[0-9]+\.vo\.msecnd\.net$` | `az1` ENOTFOUND | suspected / legacy | Azure CDN used for firmware updates, legacy |
+| `otn-prd-proxy\.cloudapp\.net$` | ENOTFOUND | precautionary — retired/legacy | OTN production proxy, legacy Azure; NX at 1.1.1.1 (2026-12-06), not an active cut |
+| `az[0-9]+\.vo\.msecnd\.net$` | `az1` ENOTFOUND | precautionary — retired/legacy | Azure CDN used for firmware updates, legacy; NX at 1.1.1.1 (2026-12-06), not an active cut |
 | `otn[a-z0-9-]*\.samsungcloudsolution\.net$` | 52.171.195.236 (Azure) | confirmed-observed via community lists | `otnprd8-11.samsungcloudsolution.net` carries firmware **and security** updates (CleanYourTV, AVSForum). Per-host cut, not a zone-kill — see next section. |
+
+Live endpoints as of 2026-12-06: `samsungotn.net` (210.118.88.205) and
+`otnprd8-11.samsungcloudsolution.net` (52.171.195.236). Rows 3, 6 and 7 are
+precautionary against retired or rotated endpoints, not active cuts.
 
 ## The `lcprd1` / list-swap situation
 
@@ -70,7 +80,8 @@ TV. Community lists disagree about it:
 On the tested box `lcprd1` has therefore been blocked by the wassname adlist
 since ~Oct 2026 — pre-existing, with no observed breakage — and remains a
 keep-list candidate if app download/install or the Smart Hub connectivity test
-ever breaks: allow it explicitly then. Two rules of thumb:
+ever breaks: allow BOTH `lcprd1` and `lcprd2` (gist exact entries, lines
+31/32). Two rules of thumb:
 
 - **Never zone-allow `samsungcloudsolution.net`.** The `otnprd*` firmware and
   security-update hosts live in the same zone; the cut must stay per-host
@@ -84,6 +95,11 @@ ever breaks: allow it explicitly then. Two rules of thumb:
   `cdn.samsungcloudsolution.com`. Zone-level coverage is therefore only
   available from regex rows — the per-host regex above is the mechanism that
   actually covers the whole `otnprd*` family.
+- **Blocked by adlist exact entries, pre-existing (not this repo's rows):**
+  `oempprd.samsungcloudsolution.com` — exact-listed by both wassname (line 41)
+  and Perflyst (line 424); its 406 window queries were gravity blocks and
+  live resolve is NXDOMAIN (verified 2026-12-06). Keep it blocked unless OEM
+  provisioning misbehaves.
 
 ## Observed but deliberately unblocked
 
@@ -93,7 +109,6 @@ Role not confirmed as firmware OTA, so left alone pending evidence:
 | --- | --- | --- | --- |
 | `empdownprd.samsungcloudsolution.com` | 18.160.67.52 | 200 | CloudFront; name suggests downloads, no firmware evidence |
 | `api.sesupdate.com`, `gpms.sesupdate.com`, `cdn-api.sesupdate.com` | 3.170.73.73 | 86 combined | "SES update"; role unconfirmed |
-| `oempprd.samsungcloudsolution.com` | — | 406 | OEM provisioning |
 | `kms.sec.samsung.net` | — | on-device refs | signing/DRM KMS (`glibc_post_upgrade`, `ldconfig`); blocking risks playback |
 
 ## TV-side counterpart
@@ -124,8 +139,11 @@ pattern and its honest boundaries.
 
 ## Verification
 
-- Blocked hosts resolve NXDOMAIN through the resolver; keep-list hosts resolve
-  normally (check from the PC with the resolver as the only nameserver).
+- Blocked hosts resolve NXDOMAIN through the resolver. Keep-list hosts resolve
+  normally — with one exception: `lcprd1`, which the wassname adlist blocks on
+  the tested box (pre-existing since ~Oct 15, TV working). If the app store
+  ever breaks, allow BOTH `lcprd1` and `lcprd2` (gist exact entries, lines
+  31/32); never zone-allow `.samsungcloudsolution.net`.
 - Gravity state query (Pi-hole v6):
   `sqlite3 /etc/pihole/gravity.db "select id, domain, type, enabled from domainlist"`.
 - Block-source attribution: live resolve + adlist-cache grep, not
